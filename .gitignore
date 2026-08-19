@@ -2,6 +2,7 @@
 .env
 *.env
 !.env.example
+deploy_secrets.txt
 
 # Python
 backend/.venv/
