@@ -26,6 +26,8 @@ def _make_engine(url: str):
     else:
         # Neon: recycle connections so pooler timeouts don't surface as errors.
         kwargs["pool_recycle"] = 300
+        # Keep Render startup/health checks from hanging on an unreachable DB.
+        connect_args["connect_timeout"] = 10
     return create_engine(url, connect_args=connect_args, **kwargs)
 
 
