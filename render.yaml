@@ -1,0 +1,32 @@
+# Render Blueprint — deploys the FastAPI backend.
+# In the Render dashboard: New + -> Blueprint -> connect this GitHub repo.
+# Render reads this file, provisions the service, and prompts for the two secret
+# env vars (DATABASE_URL, GEMINI_API_KEY) which are NOT stored in the repo.
+services:
+  - type: web
+    name: project-tracker-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: DATABASE_URL
+        sync: false          # enter your Neon URL in the Render dashboard
+      - key: GEMINI_API_KEY
+        sync: false          # enter your Gemini key in the Render dashboard
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: EVALUATOR_VERSION
+        value: v1
+      - key: MAX_CONCURRENT_EVALUATIONS
+        value: "3"
+      # Frontend origins are already allowed via CORS regex (*.vercel.app).
+      # Add an explicit custom-domain origin here if you use one:
+      # - key: CORS_ORIGINS
+      #   value: https://your-custom-domain.com
