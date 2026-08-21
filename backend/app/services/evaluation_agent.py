@@ -19,6 +19,7 @@ import logging
 
 from ..question_bank import Question, band_label, get_question_bank
 from .gemini_client import GeminiClient, GeminiError, get_gemini
+from .transcript_resolver import is_bare_link as _looks_like_bare_link
 
 logger = logging.getLogger("app.evaluation_agent")
 
@@ -26,22 +27,6 @@ CONSISTENCY_VALUES = {"CONSISTENT", "PARTIALLY_VERIFIED", "UNVERIFIED", "POTENTI
 
 MAX_TRANSCRIPT_CHARS = 8_000
 MAX_CONTEXT_CHARS = 12_000
-
-_BARE_LINK_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
-
-
-def _looks_like_bare_link(transcript: str) -> bool:
-    """True if the "answer" is just a URL with no actual spoken content.
-
-    Spreadsheets sometimes store a link to an unwatched/untranscribed video
-    recording instead of the transcript text (e.g. a Google Drive share URL).
-    The model cannot see what's in that recording, and empirically its
-    willingness to admit that is inconsistent across questions — it correctly
-    refuses for some and fabricates plausible-sounding "evidence" for others,
-    which produces ungrounded scores. Catch this before calling the model at
-    all rather than relying on it to police itself.
-    """
-    return bool(_BARE_LINK_RE.match((transcript or "").strip()))
 
 
 def _unevaluable_result(reason: str) -> dict:

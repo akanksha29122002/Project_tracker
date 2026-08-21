@@ -27,6 +27,7 @@ from ..models import (
     SubmissionStatus,
 )
 from ..question_bank import TRACK_A
+from .transcript_resolver import TranscriptResolutionError, is_drive_link, resolve_drive_link
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 QUESTION_HEADER_RE = re.compile(r"^q(?:uestion)?[\s_\-]*0*(\d{1,2})$")
@@ -354,8 +355,16 @@ def import_submissions(
         answers: dict[int, str] = {}
         for qn, header in cmap.questions.items():
             text = (row.get(header, "") or "").strip()
-            if text:
-                answers[qn] = text
+            if not text:
+                continue
+            if is_drive_link(text):
+                try:
+                    text = resolve_drive_link(text)
+                except TranscriptResolutionError as e:
+                    res.warnings.append(
+                        f"Row {idx + 2} Q{qn}: could not resolve transcript link ({e})"
+                    )
+            answers[qn] = text
 
         if not answers:
             res.unmatched_records += 1
