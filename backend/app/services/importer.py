@@ -26,9 +26,26 @@ from ..models import (
     Submission,
     SubmissionStatus,
 )
+from ..question_bank import TRACK_A
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 QUESTION_HEADER_RE = re.compile(r"^q(?:uestion)?[\s_\-]*0*(\d{1,2})$")
+SUBMISSIONS_SHEET_RE = re.compile(r"submission", re.IGNORECASE)
+
+
+def _normalize_prompt_text(s: str) -> str:
+    s = (s or "").strip()
+    s = re.sub(r"[‒-―−]", "-", s)  # en/em dash variants -> hyphen
+    s = re.sub(r"\s+", " ", s)
+    return s.lower()
+
+
+# Google Forms exports the full question text as the column header rather than
+# "Q1"/"Q2". Map that verbatim prompt text back to its question number so those
+# sheets are recognized without requiring the form to be rebuilt.
+PROMPT_TO_QUESTION_NUMBER: dict[str, int] = {
+    _normalize_prompt_text(q.prompt): q.number for q in TRACK_A.questions
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -66,6 +83,14 @@ def _parse_xlsx(data: bytes) -> list[dict]:
 
     wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     ws = wb.active
+    # wb.active reflects whichever tab was last open when the file was saved,
+    # which is unreliable for multi-sheet workbooks (e.g. Google Sheets exports
+    # with a "Student Submissions" tab plus per-student/cohort tabs). Prefer a
+    # sheet whose name looks like the submissions sheet when one exists.
+    for name in wb.sheetnames:
+        if SUBMISSIONS_SHEET_RE.search(name):
+            ws = wb[name]
+            break
     rows = list(ws.iter_rows(values_only=True))
     if not rows:
         return []
@@ -147,6 +172,13 @@ def detect_columns(headers: list[str], overrides: dict | None = None) -> ColumnM
             qn = int(m.group(1))
             if 1 <= qn <= 50:
                 cmap.questions[qn] = h
+
+    # Fallback for Google Forms-style exports, where the header is the full
+    # question text rather than "Q1"/"Q2" (see PROMPT_TO_QUESTION_NUMBER).
+    for h in headers:
+        qn = PROMPT_TO_QUESTION_NUMBER.get(_normalize_prompt_text(h))
+        if qn is not None and qn not in cmap.questions:
+            cmap.questions[qn] = h
 
     # Apply explicit overrides (from the import-review UI) last.
     if overrides:
