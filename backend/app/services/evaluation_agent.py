@@ -27,6 +27,42 @@ CONSISTENCY_VALUES = {"CONSISTENT", "PARTIALLY_VERIFIED", "UNVERIFIED", "POTENTI
 MAX_TRANSCRIPT_CHARS = 8_000
 MAX_CONTEXT_CHARS = 12_000
 
+_BARE_LINK_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
+
+
+def _looks_like_bare_link(transcript: str) -> bool:
+    """True if the "answer" is just a URL with no actual spoken content.
+
+    Spreadsheets sometimes store a link to an unwatched/untranscribed video
+    recording instead of the transcript text (e.g. a Google Drive share URL).
+    The model cannot see what's in that recording, and empirically its
+    willingness to admit that is inconsistent across questions — it correctly
+    refuses for some and fabricates plausible-sounding "evidence" for others,
+    which produces ungrounded scores. Catch this before calling the model at
+    all rather than relying on it to police itself.
+    """
+    return bool(_BARE_LINK_RE.match((transcript or "").strip()))
+
+
+def _unevaluable_result(reason: str) -> dict:
+    """Normalized-shaped result for an answer that cannot be graded yet.
+
+    ``score`` is None (not 0) so this question is excluded from scoring/routing
+    exactly like a missing answer, per the "missing questions are never scored
+    zero" rule, instead of producing a false low score.
+    """
+    return {
+        "score": None,
+        "band": None,
+        "rubric_results": [],
+        "evidence": {},
+        "project_consistency": {"status": "UNVERIFIED", "details": reason},
+        "missing_points": [],
+        "reasoning": reason,
+        "review_flags": [reason],
+        "confidence": None,
+    }
+
 
 SYSTEM_RULES = """You are a rigorous, fair technical assessor evaluating a student's spoken answer (auto-transcribed) about THEIR OWN software project. You must produce a defensible, evidence-based score.
 
@@ -203,6 +239,13 @@ class EvaluationAgent:
         question = bank.get(question_number)
         if question is None:
             raise GeminiError(f"Unknown question number {question_number} for track {track}")
+
+        if _looks_like_bare_link(transcript):
+            return _unevaluable_result(
+                "Answer is a bare link (e.g. to an unwatched video recording), not "
+                "transcript text. Transcribe the recording to text before AI evaluation "
+                "is possible."
+            )
 
         prompt = _build_prompt(question, transcript, project_context)
         raw = self._gemini.generate_json(prompt)
